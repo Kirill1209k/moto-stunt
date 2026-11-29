@@ -1,0 +1,2145 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>Stunt Moto Lab — Telegram Mini App</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: rgba(18, 24, 36, 0.88);
+    --panel-border: rgba(255, 255, 255, 0.12);
+    --accent: #ff5e1a;
+    --accent-2: #00e5ff;
+    --green: #22c55e;
+    --red: #ef4444;
+    --amber: #f59e0b;
+    --text: #f3f4f6;
+    --muted: #9ca3af;
+  }
+
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    touch-action: none;
+  }
+
+  #gameCanvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+  }
+
+  /* Orientation hint for narrow portrait phones */
+  #rotateHint {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 999;
+    background: rgba(11, 14, 20, 0.96);
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 24px;
+  }
+  @media (orientation: portrait) and (max-width: 640px) {
+    #rotateHint.active {
+      display: flex;
+    }
+  }
+  .rotate-icon {
+    font-size: 48px;
+    margin-bottom: 14px;
+    animation: tiltPhone 1.8s ease-in-out infinite;
+  }
+  @keyframes tiltPhone {
+    0%, 100% { transform: rotate(0deg); }
+    50% { transform: rotate(-90deg); }
+  }
+
+  /* Top HUD */
+  .hud-top {
+    position: fixed;
+    top: max(10px, env(safe-area-inset-top));
+    left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right));
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    pointer-events: none;
+    z-index: 20;
+  }
+
+  .hud-card {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    backdrop-filter: blur(10px);
+    border-radius: 14px;
+    padding: 8px 14px;
+    pointer-events: auto;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  }
+
+  .telemetry-grid {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+  }
+
+  .stat-box {
+    display: flex;
+    flex-direction: column;
+  }
+  .stat-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+  }
+  .stat-val {
+    font-size: 17px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+  .stat-val.accent { color: var(--accent); }
+  .stat-val.cyan { color: var(--accent-2); }
+  .stat-val.green { color: var(--green); }
+
+  .combo-banner {
+    position: fixed;
+    top: 64px;
+    left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
+    pointer-events: none;
+    z-index: 18;
+    transition: opacity 0.2s, transform 0.2s;
+  }
+  .combo-title {
+    font-size: 20px;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    color: #fff;
+    text-shadow: 0 2px 12px rgba(255, 94, 26, 0.7);
+  }
+  .combo-sub {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--accent-2);
+  }
+
+  .top-actions {
+    display: flex;
+    gap: 8px;
+    pointer-events: auto;
+  }
+
+  .pill-btn {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    color: var(--text);
+    padding: 9px 14px;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    backdrop-filter: blur(10px);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: transform 0.1s, border-color 0.15s, background 0.15s;
+  }
+  .pill-btn:active { transform: scale(0.95); }
+  .pill-btn.primary {
+    background: linear-gradient(135deg, #ff5e1a, #e11d48);
+    border-color: rgba(255,255,255,0.25);
+  }
+
+  /* Touch Controls for Landscape Dual-Thumb Play */
+  .controls-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 15;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    padding: 14px max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+
+  .control-cluster {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    pointer-events: auto;
+  }
+
+  .control-row {
+    display: flex;
+    gap: 10px;
+    align-items: flex-end;
+  }
+
+  .ctrl-btn {
+    position: relative;
+    min-width: 78px;
+    height: 68px;
+    padding: 8px 12px;
+    border-radius: 18px;
+    background: rgba(20, 26, 38, 0.82);
+    border: 1.5px solid rgba(255, 255, 255, 0.16);
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-weight: 800;
+    font-size: 12px;
+    letter-spacing: 0.03em;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    transition: transform 0.06s, background 0.1s, border-color 0.1s;
+    cursor: pointer;
+  }
+
+  .ctrl-btn.wide { min-width: 96px; height: 76px; }
+  .ctrl-btn.tall { height: 82px; min-width: 88px; }
+  .ctrl-btn.small { min-width: 68px; height: 54px; border-radius: 14px; font-size: 11px; }
+
+  .ctrl-btn .key-hint {
+    position: absolute;
+    top: 5px;
+    right: 7px;
+    font-size: 9px;
+    color: rgba(255,255,255,0.45);
+    font-weight: 600;
+  }
+
+  .ctrl-btn .sub {
+    font-size: 9px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .ctrl-btn.active {
+    transform: scale(0.94);
+    border-color: var(--accent-2);
+    background: rgba(0, 229, 255, 0.24);
+  }
+
+  .ctrl-btn.gas.active {
+    border-color: var(--green);
+    background: rgba(34, 197, 94, 0.28);
+  }
+
+  .ctrl-btn.brake.active {
+    border-color: var(--red);
+    background: rgba(239, 68, 68, 0.3);
+  }
+
+  .ctrl-btn.pop.active {
+    border-color: var(--amber);
+    background: rgba(245, 158, 11, 0.32);
+  }
+
+  .ctrl-btn.trick.active {
+    border-color: #c084fc;
+    background: rgba(192, 132, 252, 0.32);
+  }
+
+  .ctrl-btn.locked {
+    opacity: 0.42;
+    border-color: rgba(239, 68, 68, 0.65);
+    background: rgba(60, 18, 22, 0.72);
+  }
+  .ctrl-btn.locked::after {
+    content: "🔒 НЕТ РУКИ";
+    position: absolute;
+    bottom: 4px;
+    font-size: 8px;
+    font-weight: 800;
+    color: #fca5a5;
+  }
+
+  /* Garage Modal */
+  #garageModal {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: rgba(9, 12, 18, 0.94);
+    backdrop-filter: blur(14px);
+    display: none;
+    flex-direction: column;
+  }
+  #garageModal.open {
+    display: flex;
+  }
+
+  .garage-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--panel-border);
+  }
+  .garage-header h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+  }
+
+  .garage-body {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1.05fr 1fr;
+    overflow: hidden;
+  }
+  @media (max-width: 720px) {
+    .garage-body {
+      grid-template-columns: 1fr;
+      grid-template-rows: 220px 1fr;
+    }
+  }
+
+  .garage-preview-pane {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 58%, #1e2738 0%, #0b0e14 78%);
+    border-right: 1px solid var(--panel-border);
+    padding: 12px;
+  }
+
+  #garageCanvas {
+    width: 100%;
+    height: 100%;
+    max-height: 340px;
+  }
+
+  .specs-strip {
+    position: absolute;
+    bottom: 10px;
+    left: 12px;
+    right: 12px;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    background: rgba(13, 17, 26, 0.85);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 8px 10px;
+  }
+  .spec-item span { display: block; font-size: 10px; color: var(--muted); }
+  .spec-item strong { font-size: 13px; color: #fff; }
+
+  .garage-controls-pane {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .tabs-bar {
+    display: flex;
+    gap: 6px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--panel-border);
+    overflow-x: auto;
+  }
+  .tab-btn {
+    background: rgba(255,255,255,0.06);
+    border: 1px solid transparent;
+    color: var(--muted);
+    padding: 7px 12px;
+    border-radius: 10px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .tab-btn.active {
+    background: rgba(255, 94, 26, 0.18);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
+  .tab-content {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .option-group-title {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+
+  .cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: 8px;
+  }
+
+  .select-card {
+    background: rgba(255,255,255,0.04);
+    border: 1.5px solid rgba(255,255,255,0.1);
+    border-radius: 12px;
+    padding: 10px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .select-card.selected {
+    border-color: var(--accent);
+    background: rgba(255, 94, 26, 0.14);
+  }
+  .select-card h4 {
+    margin: 0 0 3px 0;
+    font-size: 13px;
+    font-weight: 800;
+  }
+  .select-card p {
+    margin: 0;
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.35;
+  }
+
+  .color-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: rgba(255,255,255,0.04);
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255,255,255,0.08);
+  }
+  .color-swatches {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .swatch {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.25);
+    cursor: pointer;
+  }
+  .swatch.active {
+    transform: scale(1.18);
+    border-color: #fff;
+  }
+  input[type="color"] {
+    width: 26px;
+    height: 26px;
+    border: none;
+    background: none;
+    cursor: pointer;
+    padding: 0;
+  }
+</style>
+</head>
+<body>
+
+<div id="rotateHint" class="active">
+  <div class="rotate-icon">📱</div>
+  <h2 style="margin:0 0 8px">Поверни телефон горизонтально</h2>
+  <p style="margin:0 0 18px; color:#9ca3af; max-width:300px; font-size:14px">
+    Управление разнесено под два больших пальца для точного контроля газа, тормозов, подвески и трюков.
+  </p>
+  <button class="pill-btn primary" onclick="document.getElementById('rotateHint').classList.remove('active')">Играть всё равно</button>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<!-- Top Telemetry HUD -->
+<div class="hud-top">
+  <div class="hud-card telemetry-grid">
+    <div class="stat-box">
+      <span class="stat-label">Скорость</span>
+      <span class="stat-val cyan" id="hudSpeed">0 км/ч</span>
+    </div>
+    <div class="stat-box">
+      <span class="stat-label">Угол</span>
+      <span class="stat-val" id="hudAngle">0°</span>
+    </div>
+    <div class="stat-box">
+      <span class="stat-label">Очки</span>
+      <span class="stat-val green" id="hudScore">0</span>
+    </div>
+    <div class="stat-box">
+      <span class="stat-label">Байк</span>
+      <span class="stat-val accent" id="hudBikeName" style="font-size:13px">Wish 01</span>
+    </div>
+  </div>
+
+  <div class="top-actions">
+    <button class="pill-btn" onclick="resetBike()">↺ Сброс</button>
+    <button class="pill-btn primary" onclick="openGarage()">🔧 Гараж</button>
+  </div>
+</div>
+
+<div class="combo-banner" id="comboBanner" style="opacity:0">
+  <div class="combo-title" id="comboTitle">WHEELIE x1</div>
+  <div class="combo-sub" id="comboSub">+0 PTS</div>
+</div>
+
+<!-- Dual-Thumb Landscape Controls -->
+<div class="controls-layer">
+  <!-- Left Hand Cluster: Brakes & Body Weight -->
+  <div class="control-cluster">
+    <div class="control-row">
+      <button class="ctrl-btn small" id="btnLeanBack" data-key="ArrowLeft">
+        <span class="key-hint">A</span>
+        <span>◄ ВЕС</span>
+        <span class="sub">Назад</span>
+      </button>
+      <button class="ctrl-btn small" id="btnLeanFwd" data-key="ArrowRight">
+        <span class="key-hint">D</span>
+        <span>ВЕС ►</span>
+        <span class="sub">Вперёд</span>
+      </button>
+    </div>
+    <div class="control-row">
+      <button class="ctrl-btn brake wide" id="btnFrontBrake" data-key="KeyS">
+        <span class="key-hint">S</span>
+        <span>ПЕРЕДНИЙ</span>
+        <span class="sub">Стоппи</span>
+      </button>
+      <button class="ctrl-btn brake wide" id="btnRearBrake" data-key="ShiftLeft">
+        <span class="key-hint">Shift</span>
+        <span>ЗАДНИЙ</span>
+        <span class="sub" id="rearBrakeSub">Лев. рука</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Right Hand Cluster: Tricks, Suspension Pop & Throttle -->
+  <div class="control-cluster" style="align-items:flex-end">
+    <div class="control-row">
+      <button class="ctrl-btn trick small" id="btnNoFooter" data-key="Digit3">
+        <span class="key-hint">3</span>
+        <span>NO FOOT</span>
+        <span class="sub">Без ног</span>
+      </button>
+      <button class="ctrl-btn trick small" id="btnSeatGrab" data-key="Digit2">
+        <span class="key-hint">2</span>
+        <span>SEAT GRAB</span>
+        <span class="sub">Хват седла</span>
+      </button>
+      <button class="ctrl-btn trick small" id="btnOneHand" data-key="Digit1">
+        <span class="key-hint">1</span>
+        <span>ONE HAND</span>
+        <span class="sub">Без левой</span>
+      </button>
+    </div>
+    <div class="control-row">
+      <button class="ctrl-btn pop tall" id="btnPop" data-key="Space">
+        <span class="key-hint">Space</span>
+        <span>ДЁРНУТЬ</span>
+        <span class="sub">Рывок вилки</span>
+      </button>
+      <button class="ctrl-btn gas tall" id="btnGas" data-key="KeyW">
+        <span class="key-hint">W</span>
+        <span>ГАЗ</span>
+        <span class="sub">Тяга</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Garage & Customization Modal -->
+<div id="garageModal">
+  <div class="garage-header">
+    <h2>ГАРАЖ & КАСТОМИЗАЦИЯ</h2>
+    <button class="pill-btn primary" onclick="closeGarage()">В заезд ▶</button>
+  </div>
+  <div class="garage-body">
+    <div class="garage-preview-pane">
+      <canvas id="garageCanvas" width="520" height="340"></canvas>
+      <div class="specs-strip">
+        <div class="spec-item"><span>Мощность</span><strong id="specPower">8.5 кВт</strong></div>
+        <div class="spec-item"><span>Масса</span><strong id="specWeight">64 кг</strong></div>
+        <div class="spec-item"><span>Ход подвески</span><strong id="specSusp">170 мм</strong></div>
+        <div class="spec-item"><span>Задний тормоз</span><strong id="specBrake">Ручной (Лев.)</strong></div>
+      </div>
+    </div>
+
+    <div class="garage-controls-pane">
+      <div class="tabs-bar">
+        <button class="tab-btn active" onclick="switchTab('bikes', this)">🏍 Байки</button>
+        <button class="tab-btn" onclick="switchTab('tuning', this)">⚡ Батарея и Контроллер</button>
+        <button class="tab-btn" onclick="switchTab('paint', this)">🎨 Покраска</button>
+        <button class="tab-btn" onclick="switchTab('rider', this)">🧥 Райдер</button>
+      </div>
+      <div class="tab-content" id="garageTabContent"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// Telegram WebApp initialization
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) {
+  tg.ready();
+  tg.expand();
+  if (tg.requestFullscreen) {
+    try { tg.requestFullscreen(); } catch(e) {}
+  }
+}
+
+// ==========================================
+// DATA: BIKES, BATTERIES, CONTROLLERS, RIDER
+// ==========================================
+const BIKES = {
+  wish01: {
+    id: 'wish01',
+    name: 'Wish 01 Clean',
+    desc: 'Компактный питбайк с угловатой рамой-боксом. Лёгкий на выдергивание.',
+    baseMass: 56,
+    wheelbase: 118,
+    wheelRFront: 24,
+    wheelRRear: 23,
+    forkTravel: 22,
+    shockTravel: 20,
+    forkStiffness: 290,
+    shockStiffness: 330,
+    baseTorque: 520,
+    maxSpeed: 68,
+    cgOffsetX: -4,
+    cgOffsetY: -34
+  },
+  surron: {
+    id: 'surron',
+    name: 'Sur-Ron Light Bee X',
+    desc: 'Легендарный лёгкий электро-кросс. Идеальный баланс в вилли и мягкая прогрессия.',
+    baseMass: 58,
+    wheelbase: 126,
+    wheelRFront: 26,
+    wheelRRear: 26,
+    forkTravel: 28,
+    shockTravel: 26,
+    forkStiffness: 260,
+    shockStiffness: 295,
+    baseTorque: 610,
+    maxSpeed: 78,
+    cgOffsetX: -2,
+    cgOffsetY: -38
+  },
+  stark: {
+    id: 'stark',
+    name: 'Stark Varg EX',
+    desc: 'Полноразмерный зверь 80 л.с. Мощнейший подрыв с низов и длинноходная подвеска.',
+    baseMass: 110,
+    wheelbase: 142,
+    wheelRFront: 29,
+    wheelRRear: 28,
+    forkTravel: 34,
+    shockTravel: 32,
+    forkStiffness: 380,
+    shockStiffness: 420,
+    baseTorque: 980,
+    maxSpeed: 112,
+    cgOffsetX: 2,
+    cgOffsetY: -44
+  }
+};
+
+const BATTERIES = {
+  stock60: {
+    id: 'stock60',
+    name: '60V 32Ah Compact',
+    desc: 'Компактная стоковая батарея внутри рамы. Минимальный вес.',
+    sizeLevel: 0, // 0 = flush, 1 = tall/protruding, 2 = oversized monster pack
+    massAdd: 0,
+    torqueMult: 1.0,
+    speedMult: 1.0,
+    cgShiftY: 0
+  },
+  pro72_42: {
+    id: 'pro72_42',
+    name: '72V 42Ah Extended',
+    desc: 'Увеличенный корпус с верхним горбом и рёбрами охлаждения. +22% тяги.',
+    sizeLevel: 1,
+    massAdd: 7,
+    torqueMult: 1.22,
+    speedMult: 1.16,
+    cgShiftY: -4
+  },
+  monster72_60: {
+    id: 'monster72_60',
+    name: '72V 60Ah Monster Pack',
+    desc: 'Огромная кастом-батарея, заметно выпирающая из рамы. Бешеный момент.',
+    sizeLevel: 2,
+    massAdd: 14,
+    torqueMult: 1.45,
+    speedMult: 1.28,
+    cgShiftY: -7
+  }
+};
+
+const CONTROLLERS = {
+  stock: {
+    id: 'stock',
+    name: 'Stock SineWave',
+    desc: 'Штатный контроллер скрытой установки. Плавный предсказуемый газ.',
+    visualLevel: 0,
+    punchMult: 1.0,
+    response: 7.5
+  },
+  bac4000: {
+    id: 'bac4000',
+    name: 'ASI BAC4000 Finned',
+    desc: 'Выносной ребристый радиатор спереди рамы. Резкий подхват с места.',
+    visualLevel: 1,
+    punchMult: 1.28,
+    response: 13.0
+  },
+  torp1000: {
+    id: 'torp1000',
+    name: 'Torp TC1000 Pro',
+    desc: 'Крупный фрезерованный блок с силовыми фазами. Мгновенный отклик на ручку.',
+    visualLevel: 2,
+    punchMult: 1.52,
+    response: 20.0
+  }
+};
+
+const state = {
+  bikeId: 'wish01',
+  batteryId: 'stock60',
+  controllerId: 'stock',
+  hasFootBrake: false, // false = only left hand rear brake!
+  colors: {
+    frame: '#1c2026',
+    rims: '#ff5e1a',
+    fork: '#e65100',
+    plastics: '#181a1f',
+    seat: '#23262e'
+  },
+  rider: {
+    helmet: 'hair_brown', // hair_brown, hair_blonde, helmet_full, helmet_mx
+    jacket: '#6b4226',
+    shirt: '#f3f4f6',
+    pants: '#4b5563',
+    boots: '#854d0e'
+  }
+};
+
+// ==========================================
+// INPUT HANDLING
+// ==========================================
+const input = {
+  gas: false,
+  frontBrake: false,
+  rearBrake: false,
+  leanBack: false,
+  leanFwd: false,
+  popPressed: false,
+  oneHand: false,
+  seatGrab: false,
+  noFooter: false
+};
+
+function bindButton(id, prop, isTrigger = false) {
+  const el = document.getElementById(id);
+  const start = (e) => {
+    e.preventDefault();
+    if (el.classList.contains('locked')) {
+      flashWarning('Тормоз заблокирован! Верни руку/ногу');
+      return;
+    }
+    el.classList.add('active');
+    if (isTrigger) {
+      triggerPop();
+    } else {
+      input[prop] = true;
+    }
+  };
+  const end = (e) => {
+    e.preventDefault();
+    el.classList.remove('active');
+    if (!isTrigger) input[prop] = false;
+  };
+  el.addEventListener('pointerdown', start);
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointerleave', end);
+  el.addEventListener('pointercancel', end);
+}
+
+bindButton('btnGas', 'gas');
+bindButton('btnFrontBrake', 'frontBrake');
+bindButton('btnRearBrake', 'rearBrake');
+bindButton('btnLeanBack', 'leanBack');
+bindButton('btnLeanFwd', 'leanFwd');
+bindButton('btnPop', 'popPressed', true);
+bindButton('btnOneHand', 'oneHand');
+bindButton('btnSeatGrab', 'seatGrab');
+bindButton('btnNoFooter', 'noFooter');
+
+const keyMap = {
+  KeyW: 'btnGas',
+  ArrowUp: 'btnGas',
+  KeyS: 'btnFrontBrake',
+  ArrowDown: 'btnFrontBrake',
+  ShiftLeft: 'btnRearBrake',
+  ShiftRight: 'btnRearBrake',
+  ArrowLeft: 'btnLeanBack',
+  KeyA: 'btnLeanBack',
+  ArrowRight: 'btnLeanFwd',
+  KeyD: 'btnLeanFwd',
+  Space: 'btnPop',
+  Digit1: 'btnOneHand',
+  Digit2: 'btnSeatGrab',
+  Digit3: 'btnNoFooter'
+};
+
+window.addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  const btnId = keyMap[e.code];
+  if (btnId) {
+    const el = document.getElementById(btnId);
+    el.dispatchEvent(new PointerEvent('pointerdown'));
+  }
+});
+window.addEventListener('keyup', (e) => {
+  const btnId = keyMap[e.code];
+  if (btnId) {
+    const el = document.getElementById(btnId);
+    el.dispatchEvent(new PointerEvent('pointerup'));
+  }
+});
+
+// ==========================================
+// TECHNICAL SUSPENSION & STUNT PHYSICS ENGINE
+// ==========================================
+const bikePhys = {
+  x: 160,
+  y: 0, // chassis height above ground reference
+  vx: 0,
+  vy: 0,
+  angle: 0, // radians, negative = wheelie (nose up), positive = stoppie (nose down)
+  angVel: 0,
+
+  // Suspension compression (0 = fully extended, 1 = fully bottomed out)
+  frontComp: 0.22,
+  frontCompVel: 0,
+  rearComp: 0.25,
+  rearCompVel: 0,
+
+  // Preload & Pop state
+  popTimer: 0,
+  popCharge: 0,
+
+  // Rider kinematics (smoothly interpolated 0..1)
+  lean: 0, // -1 back, +1 forward
+  leftHandOff: 0, // 0 on bar, 1 raised/off
+  seatGrabBlend: 0,
+  noFooterBlend: 0,
+
+  // Motor state
+  throttleSmooth: 0,
+
+  // Scoring & Stunts
+  score: 0,
+  comboScore: 0,
+  comboMult: 1,
+  currentStunt: '',
+  groundedFront: true,
+  groundedRear: true,
+  crashed: false,
+  crashTimer: 0,
+  warningText: '',
+  warningTimer: 0
+};
+
+function flashWarning(msg) {
+  bikePhys.warningText = msg;
+  bikePhys.warningTimer = 1.6;
+}
+
+// Track / Obstacles (ramps and stunt pads)
+const ramps = [
+  { x: 950, w: 180, h: 46 },
+  { x: 2100, w: 230, h: 64 },
+  { x: 3450, w: 210, h: 54 },
+  { x: 4900, w: 260, h: 76 }
+];
+
+function getGroundHeight(worldX) {
+  const cycleX = ((worldX % 6000) + 6000) % 6000;
+  for (const r of ramps) {
+    if (cycleX >= r.x && cycleX <= r.x + r.w) {
+      const t = (cycleX - r.x) / r.w;
+      // Smooth takeoff ramp with sharp lip
+      if (t < 0.82) {
+        const u = t / 0.82;
+        return r.h * (u * u);
+      } else {
+        const u = (1 - t) / 0.18;
+        return r.h * u;
+      }
+    }
+  }
+  return 0;
+}
+
+function getGroundSlope(worldX) {
+  const dx = 4;
+  return Math.atan2(getGroundHeight(worldX + dx) - getGroundHeight(worldX - dx), dx * 2);
+}
+
+function triggerPop() {
+  if (bikePhys.crashed) return;
+  if (bikePhys.popTimer <= 0 && (bikePhys.groundedFront || bikePhys.groundedRear)) {
+    // Initiate realistic suspension pre-load compression first, then rebound release!
+    bikePhys.popTimer = 0.26;
+    bikePhys.popCharge = 1.0;
+    // Rider compresses suspension downward
+    bikePhys.frontCompVel += 5.2;
+    bikePhys.rearCompVel += 4.6;
+  }
+}
+
+function resetBike() {
+  bikePhys.y = 65;
+  bikePhys.vy = 0;
+  bikePhys.vx = 0;
+  bikePhys.angle = 0;
+  bikePhys.angVel = 0;
+  bikePhys.frontComp = 0.25;
+  bikePhys.frontCompVel = 0;
+  bikePhys.rearComp = 0.25;
+  bikePhys.rearCompVel = 0;
+  bikePhys.crashed = false;
+  bikePhys.comboScore = 0;
+  bikePhys.comboMult = 1;
+  bikePhys.currentStunt = '';
+}
+
+function updatePhysics(dt) {
+  const bike = BIKES[state.bikeId];
+  const bat = BATTERIES[state.batteryId];
+  const ctrl = CONTROLLERS[state.controllerId];
+
+  const totalMass = bike.baseMass + bat.massAdd;
+  const inertia = totalMass * 36;
+
+  // Update rider limb states
+  const wantOneHand = input.oneHand || input.seatGrab;
+  bikePhys.leftHandOff += ((wantOneHand ? 1 : 0) - bikePhys.leftHandOff) * Math.min(1, dt * 11);
+  bikePhys.seatGrabBlend += ((input.seatGrab ? 1 : 0) - bikePhys.seatGrabBlend) * Math.min(1, dt * 10);
+  bikePhys.noFooterBlend += ((input.noFooter ? 1 : 0) - bikePhys.noFooterBlend) * Math.min(1, dt * 11);
+
+  const targetLean = (input.leanFwd ? 1 : 0) - (input.leanBack ? 1 : 0);
+  bikePhys.lean += (targetLean - bikePhys.lean) * Math.min(1, dt * 9);
+
+  // Check realistic brake availability based on hand/foot position!
+  const leftHandOnBar = bikePhys.leftHandOff < 0.35;
+  const feetOnPegs = bikePhys.noFooterBlend < 0.35;
+
+  // Rear brake works via left hand lever OR foot pedal (if equipped and foot is on peg)
+  const rearBrakeAvailable = leftHandOnBar || (state.hasFootBrake && feetOnPegs);
+  const rearBtn = document.getElementById('btnRearBrake');
+  const rearSub = document.getElementById('rearBrakeSub');
+  if (!rearBrakeAvailable) {
+    rearBtn.classList.add('locked');
+    rearSub.textContent = state.hasFootBrake ? 'Нет руки/ноги' : 'Нет лев. руки';
+  } else {
+    rearBtn.classList.remove('locked');
+    rearSub.textContent = (!leftHandOnBar && state.hasFootBrake) ? 'Ножной (Прав.)' : 'Лев. рука';
+  }
+
+  const activeRearBrake = input.rearBrake && rearBrakeAvailable;
+  const activeFrontBrake = input.frontBrake; // Right hand stays on throttle/front brake
+
+  if (bikePhys.warningTimer > 0) bikePhys.warningTimer -= dt;
+
+  if (bikePhys.crashed) {
+    bikePhys.crashTimer -= dt;
+    bikePhys.vx *= Math.pow(0.15, dt);
+    if (bikePhys.crashTimer <= 0) resetBike();
+    return;
+  }
+
+  // Smooth controller throttle curve
+  const targetThrottle = input.gas ? 1 : 0;
+  bikePhys.throttleSmooth += (targetThrottle - bikePhys.throttleSmooth) * Math.min(1, dt * ctrl.response);
+
+  // Suspension Pop (Preload -> Rebound)
+  if (bikePhys.popTimer > 0) {
+    bikePhys.popTimer -= dt;
+    if (bikePhys.popTimer < 0.14 && bikePhys.popCharge > 0) {
+      // Rebound release! Stored spring energy launches front & lifts chassis
+      const storedSpring = (bikePhys.frontComp * 0.7 + bikePhys.rearComp * 0.3);
+      const popImpulse = (190 + storedSpring * 210) * (1 + Math.max(0, -bikePhys.lean) * 0.35);
+      bikePhys.vy += popImpulse / (totalMass * 0.017);
+      bikePhys.angVel -= (3.6 + storedSpring * 2.8) * (1 + Math.max(0, -bikePhys.lean) * 0.3);
+      bikePhys.frontCompVel -= 7.5;
+      bikePhys.rearCompVel += 2.2; // rear squats as front lifts
+      bikePhys.popCharge = 0;
+    }
+  }
+
+  // World positions of front & rear axle attachment points
+  const cosA = Math.cos(bikePhys.angle);
+  const sinA = Math.sin(bikePhys.angle);
+  const halfWB = bike.wheelbase * 0.5;
+
+  // Suspension extension lengths
+  const frontExt = bike.forkTravel * (1 - bikePhys.frontComp);
+  const rearExt = bike.shockTravel * (1 - bikePhys.rearComp);
+
+  const rearAxleX = bikePhys.x - cosA * halfWB - sinA * rearExt;
+  const rearAxleY = bikePhys.y + sinA * halfWB - cosA * rearExt;
+
+  const frontAxleX = bikePhys.x + cosA * halfWB - sinA * frontExt;
+  const frontAxleY = bikePhys.y - sinA * halfWB - cosA * frontExt;
+
+  const groundRear = getGroundHeight(rearAxleX) + bike.wheelRRear;
+  const groundFront = getGroundHeight(frontAxleX) + bike.wheelRFront;
+
+  const rearPen = groundRear - rearAxleY;
+  const frontPen = groundFront - frontAxleY;
+
+  bikePhys.groundedRear = rearPen > -2;
+  bikePhys.groundedFront = frontPen > -2;
+
+  // Forces & Torques
+  let fx = 0;
+  let fy = -totalMass * 9.81 * 58; // Gravity
+  let torque = 0;
+
+  // Rear Suspension Spring-Damper
+  if (rearPen > 0) {
+    const compTarget = Math.min(1.0, bikePhys.rearComp + rearPen / bike.shockTravel);
+    const springF = rearPen * bike.shockStiffness * 18;
+    const dampF = -bikePhys.vy * 42;
+    const normalF = Math.max(0, springF + dampF);
+    fy += normalF;
+    torque += -halfWB * cosA * normalF * 0.013;
+    bikePhys.rearComp += (compTarget - bikePhys.rearComp) * Math.min(1, dt * 22);
+  } else {
+    // Rebound return to rest sag
+    const restRear = 0.14;
+    bikePhys.rearCompVel += (restRear - bikePhys.rearComp) * 65 * dt;
+    bikePhys.rearCompVel *= Math.pow(0.04, dt);
+    bikePhys.rearComp = Math.max(0, Math.min(1, bikePhys.rearComp + bikePhys.rearCompVel * dt));
+  }
+
+  // Front Suspension Spring-Damper
+  if (frontPen > 0) {
+    const compTarget = Math.min(1.0, bikePhys.frontComp + frontPen / bike.forkTravel);
+    const springF = frontPen * bike.forkStiffness * 18;
+    const dampF = -bikePhys.vy * 42;
+    const normalF = Math.max(0, springF + dampF);
+    fy += normalF;
+    torque += halfWB * cosA * normalF * 0.013;
+    bikePhys.frontComp += (compTarget - bikePhys.frontComp) * Math.min(1, dt * 22);
+  } else {
+    const restFront = 0.12;
+    bikePhys.frontCompVel += (restFront - bikePhys.frontComp) * 65 * dt;
+    bikePhys.frontCompVel *= Math.pow(0.04, dt);
+    bikePhys.frontComp = Math.max(0, Math.min(1, bikePhys.frontComp + bikePhys.frontCompVel * dt));
+  }
+
+  // Drive Force (Rear Wheel) & Anti-Squat / Wheelie Pitch Torque
+  const maxVx = bike.maxSpeed * bat.speedMult * 6.2;
+  if (bikePhys.groundedRear && bikePhys.throttleSmooth > 0.01) {
+    const speedFactor = Math.max(0.15, 1 - (bikePhys.vx / maxVx) * 0.78);
+    const driveForce = bike.baseTorque * bat.torqueMult * ctrl.punchMult * bikePhys.throttleSmooth * speedFactor * 44;
+    fx += driveForce;
+
+    // Chain pull + wheelie pitch up moment
+    const wheeliePitch = driveForce * 0.032 * (1 + Math.max(0, -bikePhys.lean) * 0.45);
+    torque -= wheeliePitch;
+
+    // Anti-squat / rear suspension reaction under hard acceleration
+    bikePhys.rearComp = Math.min(0.95, bikePhys.rearComp + bikePhys.throttleSmooth * dt * 0.85);
+    bikePhys.frontComp = Math.max(0.02, bikePhys.frontComp - bikePhys.throttleSmooth * dt * 0.95);
+  }
+
+  // Rear Brake (Controls wheelie angle in balance point + slows bike)
+  if (activeRearBrake) {
+    if (bikePhys.groundedRear) {
+      fx -= Math.sign(bikePhys.vx) * Math.min(Math.abs(bikePhys.vx) * 28, totalMass * 520);
+    }
+    // Gyroscopic & chassis reaction: rear brake drops nose down cleanly in wheelie!
+    if (bikePhys.angle < -0.08) {
+      torque += 3600;
+    }
+  }
+
+  // Front Brake (Fork dive & Stoppie!)
+  if (activeFrontBrake && bikePhys.groundedFront) {
+    const brakePower = Math.min(Math.abs(bikePhys.vx) * 38, totalMass * 760);
+    fx -= Math.sign(bikePhys.vx) * brakePower;
+    // Compress front fork hard
+    bikePhys.frontComp = Math.min(0.98, bikePhys.frontComp + dt * 2.6);
+    bikePhys.rearComp = Math.max(0.0, bikePhys.rearComp - dt * 1.8);
+    // Nose-down moment (lifts rear wheel into stoppie when moving forward!)
+    if (bikePhys.vx > 35) {
+      const stoppieTorque = brakePower * 0.038 * (1 + Math.max(0, bikePhys.lean) * 0.55);
+      torque += stoppieTorque;
+    }
+  }
+
+  // Rider weight shift & Gravity CG torque when on one wheel
+  const cgShift = (bikePhys.lean * 22) + bike.cgOffsetX;
+  const gravityTorque = Math.sin(bikePhys.angle) * totalMass * 9.81 * 28 + (cgShift * totalMass * 14);
+  torque += gravityTorque;
+
+  // Air / Angular damping
+  bikePhys.angVel *= Math.pow(0.14, dt);
+  fx -= bikePhys.vx * 14; // rolling & aero drag
+
+  // Integrate linear & angular velocity
+  bikePhys.vx += (fx / totalMass) * dt;
+  bikePhys.vy += (fy / totalMass) * dt;
+  bikePhys.angVel += (torque / inertia) * dt;
+
+  bikePhys.x += bikePhys.vx * dt;
+  bikePhys.y += bikePhys.vy * dt;
+  bikePhys.angle += bikePhys.angVel * dt;
+
+  // Hard ground floor clamp so wheels never sink beneath terrain
+  const minChassisY = Math.max(
+    groundRear + bike.wheelRRear * 0.4,
+    groundFront + bike.wheelRFront * 0.4
+  ) + 12;
+  if (bikePhys.y < minChassisY) {
+    bikePhys.y = minChassisY;
+    if (bikePhys.vy < 0) bikePhys.vy = 0;
+  }
+
+  // Loop out / Crash check (over-rotated backwards > 102 deg or forward > 95 deg)
+  const deg = -bikePhys.angle * 180 / Math.PI;
+  if (deg > 104 || deg < -96) {
+    bikePhys.crashed = true;
+    bikePhys.crashTimer = 1.1;
+    bikePhys.comboScore = 0;
+    bikePhys.comboMult = 1;
+    flashWarning(deg > 0 ? 'ПЕРЕВОРОТ НАЗАД! (Loop Out)' : 'ПЕРЕЛЁТ ЧЕРЕЗ РУЛЬ!');
+    return;
+  }
+
+  // Stunt & Combo Detection
+  evaluateStunts(dt, deg);
+}
+
+function evaluateStunts(dt, deg) {
+  const inAir = !bikePhys.groundedFront && !bikePhys.groundedRear;
+  const isWheelie = bikePhys.groundedRear && !bikePhys.groundedFront && deg > 16;
+  const isStoppie = bikePhys.groundedFront && !bikePhys.groundedRear && deg < -14;
+
+  let labels = [];
+  let mult = 1;
+
+  if (inAir) {
+    labels.push('AIR');
+    mult += 1;
+  } else if (isWheelie) {
+    const inBalancePoint = deg >= 48 && deg <= 72;
+    labels.push(inBalancePoint ? 'BALANCE WHEELIE' : 'WHEELIE');
+    if (inBalancePoint) mult += 1;
+  } else if (isStoppie) {
+    labels.push('STOPPIE');
+    mult += 1;
+  }
+
+  if (labels.length > 0) {
+    if (input.oneHand && !input.seatGrab) {
+      labels.push('ONE HAND');
+      mult += 1;
+    }
+    if (input.seatGrab) {
+      labels.push('SEAT GRAB');
+      mult += 2;
+    }
+    if (input.noFooter) {
+      labels.push('NO-FOOTER');
+      mult += 1;
+    }
+
+    bikePhys.currentStunt = labels.join(' + ');
+    bikePhys.comboMult = mult;
+    bikePhys.comboScore += dt * 120 * mult;
+  } else {
+    // Bank combo on clean landing
+    if (bikePhys.comboScore > 25) {
+      bikePhys.score += Math.round(bikePhys.comboScore);
+    }
+    bikePhys.comboScore = 0;
+    bikePhys.comboMult = 1;
+    bikePhys.currentStunt = '';
+  }
+}
+
+// ==========================================
+// DETAILED 2D BIKE + CUSTOM PARTS + RIDER RENDERER
+// ==========================================
+function drawBikeAndRider(ctx, originX, originY, scale, customState, phys) {
+  const bike = BIKES[customState.bikeId];
+  const bat = BATTERIES[customState.batteryId];
+  const ctrl = CONTROLLERS[customState.controllerId];
+  const col = customState.colors;
+  const rCol = customState.rider;
+
+  ctx.save();
+  ctx.translate(originX, originY);
+  ctx.scale(scale, scale);
+  ctx.rotate(phys.angle);
+
+  const halfWB = bike.wheelbase * 0.5;
+  const frontExt = bike.forkTravel * (1 - phys.frontComp);
+  const rearExt = bike.shockTravel * (1 - phys.rearComp);
+
+  const rearAxle = { x: -halfWB, y: rearExt };
+  const frontAxle = { x: halfWB, y: frontExt };
+
+  // Helper: Draw Spoked Offroad/Supermoto Wheel
+  function drawWheel(ax, ay, r, spinAngle) {
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(spinAngle);
+
+    // Knobby tire
+    ctx.fillStyle = '#14161a';
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tire treads
+    const knobs = 18;
+    ctx.fillStyle = '#1f2329';
+    for (let i = 0; i < knobs; i++) {
+      const a = (i / knobs) * Math.PI * 2;
+      ctx.save();
+      ctx.rotate(a);
+      ctx.fillRect(r - 1.5, -2, 3.2, 4);
+      ctx.restore();
+    }
+
+    // Painted Rim
+    ctx.strokeStyle = col.rims;
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 5.5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Spokes
+    ctx.strokeStyle = 'rgba(220, 228, 238, 0.55)';
+    ctx.lineWidth = 1.1;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 5, Math.sin(a) * 5);
+      ctx.lineTo(Math.cos(a + 0.25) * (r - 6.5), Math.sin(a + 0.25) * (r - 6.5));
+      ctx.stroke();
+    }
+
+    // Brake Rotor
+    ctx.strokeStyle = '#9ca3af';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.52, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Hub
+    ctx.fillStyle = '#272b33';
+    ctx.beginPath();
+    ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const wheelSpin = phys.x * 0.045;
+  drawWheel(rearAxle.x, rearAxle.y, bike.wheelRRear, wheelSpin);
+  drawWheel(frontAxle.x, frontAxle.y, bike.wheelRFront, wheelSpin);
+
+  // Swingarm (from pivot to rear axle)
+  const pivot = { x: -16, y: -4 };
+  ctx.strokeStyle = col.frame;
+  ctx.lineWidth = 7.5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(pivot.x, pivot.y);
+  ctx.lineTo(rearAxle.x, rearAxle.y);
+  ctx.stroke();
+
+  // Rear Monoshock with visible compressing coils!
+  const shockTop = { x: -24, y: -27 };
+  const shockBot = {
+    x: pivot.x + (rearAxle.x - pivot.x) * 0.42,
+    y: pivot.y + (rearAxle.y - pivot.y) * 0.42
+  };
+  drawCoilSpring(ctx, shockTop.x, shockTop.y, shockBot.x, shockBot.y, 6, 6, col.fork);
+
+  // Front Inverted Fork (Triple clamp down to front axle)
+  const headTubeTop = { x: halfWB - 24, y: -44 };
+  const headTubeBot = { x: halfWB - 18, y: -26 };
+
+  // Upper stanchion (painted fork color)
+  ctx.strokeStyle = col.fork;
+  ctx.lineWidth = 6.5;
+  ctx.beginPath();
+  ctx.moveTo(headTubeTop.x, headTubeTop.y);
+  ctx.lineTo(
+    headTubeBot.x + (frontAxle.x - headTubeBot.x) * 0.58,
+    headTubeBot.y + (frontAxle.y - headTubeBot.y) * 0.58
+  );
+  ctx.stroke();
+
+  // Lower sliding inner tube (chrome/black)
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 4.2;
+  ctx.beginPath();
+  ctx.moveTo(
+    headTubeBot.x + (frontAxle.x - headTubeBot.x) * 0.52,
+    headTubeBot.y + (frontAxle.y - headTubeBot.y) * 0.52
+  );
+  ctx.lineTo(frontAxle.x, frontAxle.y);
+  ctx.stroke();
+
+  // ==========================================
+  // BIKE CHASSIS GEOMETRY BY MODEL
+  // ==========================================
+  ctx.fillStyle = col.frame;
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 1.5;
+
+  if (bike.id === 'wish01') {
+    // Clean angular box-frame from user's first reference photo (NO decals/logos)
+    ctx.beginPath();
+    ctx.moveTo(pivot.x - 4, pivot.y + 4);
+    ctx.lineTo(pivot.x - 6, -24);
+    ctx.lineTo(headTubeTop.x - 4, headTubeTop.y + 4);
+    ctx.lineTo(headTubeBot.x - 2, headTubeBot.y + 4);
+    ctx.lineTo(8, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Round classic headlight on fork
+    ctx.fillStyle = '#181a1f';
+    ctx.beginPath();
+    ctx.ellipse(headTubeTop.x + 8, headTubeTop.y + 9, 5, 10, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(headTubeTop.x + 11, headTubeTop.y + 2, 2.5, 14);
+  } else if (bike.id === 'surron') {
+    // Sur-Ron Light Bee X diagonal perimeter frame + bashguard
+    ctx.beginPath();
+    ctx.moveTo(pivot.x, pivot.y + 3);
+    ctx.lineTo(headTubeTop.x - 3, headTubeTop.y + 5);
+    ctx.lineTo(headTubeBot.x, headTubeBot.y + 4);
+    ctx.lineTo(6, 7);
+    ctx.lineTo(pivot.x - 2, pivot.y + 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Subframe rails
+    ctx.strokeStyle = col.frame;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-14, -22);
+    ctx.lineTo(-46, -28);
+    ctx.moveTo(pivot.x, pivot.y);
+    ctx.lineTo(-42, -27);
+    ctx.stroke();
+
+    // Front MX number plate
+    ctx.fillStyle = col.plastics;
+    ctx.beginPath();
+    ctx.moveTo(headTubeTop.x + 2, headTubeTop.y - 2);
+    ctx.lineTo(headTubeTop.x + 12, headTubeTop.y + 4);
+    ctx.lineTo(headTubeBot.x + 9, headTubeBot.y + 2);
+    ctx.closePath();
+    ctx.fill();
+  } else if (bike.id === 'stark') {
+    // Stark Varg EX full-size dirtbike frame & radiator shrouds
+    ctx.beginPath();
+    ctx.moveTo(pivot.x, pivot.y + 4);
+    ctx.lineTo(headTubeTop.x - 4, headTubeTop.y + 6);
+    ctx.lineTo(headTubeBot.x, headTubeBot.y + 6);
+    ctx.lineTo(10, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Aggressive side shrouds (plastics)
+    ctx.fillStyle = col.plastics;
+    ctx.beginPath();
+    ctx.moveTo(-4, -34);
+    ctx.lineTo(headTubeTop.x + 4, headTubeTop.y + 8);
+    ctx.lineTo(18, -8);
+    ctx.lineTo(-4, -14);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // ==========================================
+  // CUSTOM BATTERY VISUALS (Changes size/shape on bike!)
+  // ==========================================
+  if (bat.sizeLevel === 0) {
+    // Compact flush battery cover
+    ctx.fillStyle = '#222730';
+    ctx.fillRect(-10, -25, 22, 22);
+  } else if (bat.sizeLevel === 1) {
+    // 72V 42Ah Extended Battery — visibly taller & protruding with cooling fins
+    ctx.fillStyle = '#1b2029';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(-12, -33, 27, 31, 4);
+    ctx.fill();
+    ctx.stroke();
+    // Cooling ribs
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    for (let ry = -29; ry <= -7; ry += 5) {
+      ctx.beginPath();
+      ctx.moveTo(-9, ry);
+      ctx.lineTo(12, ry);
+      ctx.stroke();
+    }
+  } else if (bat.sizeLevel === 2) {
+    // 72V 60Ah Monster Pack — massive oversized protruding carbon/billet enclosure
+    ctx.fillStyle = '#13171f';
+    ctx.strokeStyle = '#ff5e1a';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(-15, -39, 34, 38, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Gold/orange HV busbar accent & vents
+    ctx.fillStyle = '#ff5e1a';
+    ctx.fillRect(-11, -34, 26, 4);
+    ctx.fillStyle = '#334155';
+    for (let ry = -26; ry <= -6; ry += 5) {
+      ctx.fillRect(-11, ry, 26, 2.5);
+    }
+  }
+
+  // ==========================================
+  // CUSTOM CONTROLLER VISUALS (Mounted externally on front downtube!)
+  // ==========================================
+  if (ctrl.visualLevel >= 1) {
+    const cW = ctrl.visualLevel === 1 ? 11 : 15;
+    const cH = ctrl.visualLevel === 1 ? 18 : 24;
+    const cx = headTubeBot.x - 10;
+    const cy = headTubeBot.y + 4;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-0.42);
+    // CNC Billet heatsink block
+    ctx.fillStyle = ctrl.visualLevel === 1 ? '#334155' : '#0f172a';
+    ctx.strokeStyle = ctrl.visualLevel === 1 ? '#94a3b8' : '#22d3ee';
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(0, 0, cW, cH);
+    ctx.strokeRect(0, 0, cW, cH);
+
+    // Heatsink fins
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 1;
+    for (let fx = 3; fx < cW - 1; fx += 3) {
+      ctx.beginPath();
+      ctx.moveTo(fx, 1);
+      ctx.lineTo(fx, cH - 1);
+      ctx.stroke();
+    }
+
+    // Orange high-voltage phase cables going down to motor
+    ctx.strokeStyle = '#ff5e1a';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(cW * 0.4, cH);
+    ctx.quadraticCurveTo(cW * 0.3, cH + 10, -4, cH + 16);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Fenders (Plastics)
+  ctx.fillStyle = col.plastics;
+  // Front high fender
+  ctx.beginPath();
+  ctx.moveTo(headTubeBot.x + 2, headTubeBot.y - 2);
+  ctx.quadraticCurveTo(frontAxle.x + 6, headTubeBot.y - 4, frontAxle.x + 18, headTubeBot.y + 3);
+  ctx.lineTo(frontAxle.x + 14, headTubeBot.y + 6);
+  ctx.quadraticCurveTo(frontAxle.x + 2, headTubeBot.y + 1, headTubeBot.x, headTubeBot.y + 3);
+  ctx.closePath();
+  ctx.fill();
+
+  // Rear fender
+  ctx.beginPath();
+  ctx.moveTo(-36, -29);
+  ctx.quadraticCurveTo(-54, -31, -66, -26);
+  ctx.lineTo(-63, -23);
+  ctx.quadraticCurveTo(-48, -26, -34, -25);
+  ctx.closePath();
+  ctx.fill();
+
+  // Seat
+  ctx.fillStyle = col.seat;
+  ctx.beginPath();
+  ctx.moveTo(-48, -29);
+  ctx.quadraticCurveTo(-24, -27, -4, -33);
+  ctx.lineTo(-3, -26);
+  ctx.lineTo(-46, -24);
+  ctx.closePath();
+  ctx.fill();
+
+  // Handlebar & Riser
+  const barPos = { x: headTubeTop.x - 5, y: headTubeTop.y - 14 };
+  ctx.strokeStyle = '#d1d5db';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(headTubeTop.x, headTubeTop.y);
+  ctx.lineTo(barPos.x, barPos.y);
+  ctx.stroke();
+
+  // Grip
+  ctx.fillStyle = '#111827';
+  ctx.beginPath();
+  ctx.arc(barPos.x, barPos.y, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // ==========================================
+  // RIDER (2D stylized after Photo 2 + Customizer + Trick Kinematics)
+  // ==========================================
+  drawRider(ctx, barPos, phys, rCol);
+
+  ctx.restore();
+}
+
+function drawCoilSpring(ctx, x1, y1, x2, y2, coils, width, color) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  const angle = Math.atan2(dy, dx);
+
+  ctx.save();
+  ctx.translate(x1, y1);
+  ctx.rotate(angle);
+
+  // Damper shaft
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(len, 0);
+  ctx.stroke();
+
+  // Spring coils
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.6;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(2, 0);
+  const step = (len - 4) / (coils * 2);
+  for (let i = 0; i < coils * 2; i++) {
+    const px = 2 + (i + 0.5) * step;
+    const py = (i % 2 === 0 ? -1 : 1) * width;
+    ctx.lineTo(px, py);
+  }
+  ctx.lineTo(len - 2, 0);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawRider(ctx, barPos, phys, rCol) {
+  const leanShiftX = phys.lean * 9 - phys.seatGrabBlend * 12;
+  const leanShiftY = Math.abs(phys.lean) * 2 + phys.seatGrabBlend * 4;
+
+  const hip = { x: -24 + leanShiftX, y: -31 + leanShiftY };
+  const peg = { x: -8, y: 2 };
+
+  // Foot position (on peg or kicked back in No-Footer)
+  const foot = {
+    x: peg.x - phys.noFooterBlend * 22,
+    y: peg.y - phys.noFooterBlend * 14
+  };
+  const knee = {
+    x: (hip.x + foot.x) * 0.5 + 14 - phys.noFooterBlend * 8,
+    y: (hip.y + foot.y) * 0.5 - 4
+  };
+
+  // Pants (Thigh + Calf)
+  ctx.strokeStyle = rCol.pants;
+  ctx.lineWidth = 10;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(hip.x, hip.y);
+  ctx.lineTo(knee.x, knee.y);
+  ctx.lineTo(foot.x, foot.y);
+  ctx.stroke();
+
+  // Boot
+  ctx.fillStyle = rCol.boots;
+  ctx.beginPath();
+  ctx.roundRect(foot.x - 4, foot.y - 3, 13, 6.5, 3);
+  ctx.fill();
+
+  // Torso (Jacket over white shirt like Photo 2)
+  const shoulder = {
+    x: hip.x + 11 + phys.lean * 8 - phys.seatGrabBlend * 6,
+    y: hip.y - 26 + Math.abs(phys.lean) * 3
+  };
+
+  // Inner shirt
+  ctx.strokeStyle = rCol.shirt;
+  ctx.lineWidth = 12;
+  ctx.beginPath();
+  ctx.moveTo(hip.x + 1, hip.y - 2);
+  ctx.lineTo(shoulder.x + 1, shoulder.y);
+  ctx.stroke();
+
+  // Open leather/casual jacket
+  ctx.strokeStyle = rCol.jacket;
+  ctx.lineWidth = 13.5;
+  ctx.beginPath();
+  ctx.moveTo(hip.x - 1, hip.y - 2);
+  ctx.lineTo(shoulder.x - 1, shoulder.y);
+  ctx.stroke();
+
+  // Front shirt stripe visible through open jacket
+  ctx.strokeStyle = rCol.shirt;
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.moveTo(hip.x + 4, hip.y - 4);
+  ctx.lineTo(shoulder.x + 4, shoulder.y + 1);
+  ctx.stroke();
+
+  // Right Arm (always holds throttle/front brake)
+  const rightElbow = {
+    x: (shoulder.x + barPos.x) * 0.5 - 2,
+    y: (shoulder.y + barPos.y) * 0.5 + 6
+  };
+  ctx.strokeStyle = rCol.jacket;
+  ctx.lineWidth = 7.5;
+  ctx.beginPath();
+  ctx.moveTo(shoulder.x, shoulder.y + 1);
+  ctx.lineTo(rightElbow.x, rightElbow.y);
+  ctx.lineTo(barPos.x, barPos.y);
+  ctx.stroke();
+
+  // Hand on grip
+  ctx.fillStyle = '#eab38f';
+  ctx.beginPath();
+  ctx.arc(barPos.x, barPos.y, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Left Arm (Controls One Hand / Seat Grab!)
+  let leftHandTarget = { x: barPos.x - 2, y: barPos.y - 1 };
+  if (phys.seatGrabBlend > 0.05) {
+    // Reaches back to grab tail of seat
+    leftHandTarget = {
+      x: barPos.x * (1 - phys.seatGrabBlend) + (-44) * phys.seatGrabBlend,
+      y: barPos.y * (1 - phys.seatGrabBlend) + (-27) * phys.seatGrabBlend
+    };
+  } else if (phys.leftHandOff > 0.05) {
+    // Raised up in One-Hand stunt!
+    leftHandTarget = {
+      x: barPos.x * (1 - phys.leftHandOff) + (shoulder.x - 14) * phys.leftHandOff,
+      y: barPos.y * (1 - phys.leftHandOff) + (shoulder.y - 24) * phys.leftHandOff
+    };
+  }
+
+  if (phys.leftHandOff > 0.08 || phys.seatGrabBlend > 0.08) {
+    const leftElbow = {
+      x: (shoulder.x + leftHandTarget.x) * 0.5 - 4,
+      y: (shoulder.y + leftHandTarget.y) * 0.5 + 3
+    };
+    ctx.strokeStyle = rCol.jacket;
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(shoulder.x - 2, shoulder.y);
+    ctx.lineTo(leftElbow.x, leftElbow.y);
+    ctx.lineTo(leftHandTarget.x, leftHandTarget.y);
+    ctx.stroke();
+
+    ctx.fillStyle = '#eab38f';
+    ctx.beginPath();
+    ctx.arc(leftHandTarget.x, leftHandTarget.y, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Head + Hair or Helmet (Photo 2 styled voluminous hair or helmet)
+  const head = { x: shoulder.x + 3, y: shoulder.y - 12 };
+  ctx.fillStyle = '#eab38f';
+  ctx.beginPath();
+  ctx.arc(head.x, head.y, 7.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (rCol.helmet === 'hair_brown' || rCol.helmet === 'hair_blonde') {
+    ctx.fillStyle = rCol.helmet === 'hair_brown' ? '#4a2e1b' : '#d4a359';
+    ctx.beginPath();
+    ctx.arc(head.x - 1, head.y - 2, 9.2, Math.PI * 0.72, Math.PI * 2.18);
+    ctx.quadraticCurveTo(head.x + 9, head.y - 2, head.x + 4, head.y - 1);
+    ctx.closePath();
+    ctx.fill();
+  } else if (rCol.helmet === 'helmet_full') {
+    ctx.fillStyle = '#111827';
+    ctx.beginPath();
+    ctx.arc(head.x, head.y - 1, 9.8, 0, Math.PI * 2);
+    ctx.fill();
+    // Visor
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.roundRect(head.x + 2, head.y - 4, 8, 5, 2);
+    ctx.fill();
+  } else if (rCol.helmet === 'helmet_mx') {
+    ctx.fillStyle = '#f97316';
+    ctx.beginPath();
+    ctx.arc(head.x, head.y - 1, 9.8, 0, Math.PI * 2);
+    ctx.fill();
+    // Peak visor + goggles
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(head.x + 1, head.y - 10, 12, 3);
+    ctx.fillStyle = '#22d3ee';
+    ctx.fillRect(head.x + 3, head.y - 4, 7, 4);
+  }
+}
+
+// ==========================================
+// MAIN RENDER LOOP & CAMERA
+// ==========================================
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+function resizeCanvas() {
+  canvas.width = window.innerWidth * window.devicePixelRatio;
+  canvas.height = window.innerHeight * window.devicePixelRatio;
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+function renderWorld() {
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.width;
+  const H = canvas.height;
+  ctx.save();
+  ctx.scale(dpr, dpr);
+
+  const viewW = W / dpr;
+  const viewH = H / dpr;
+
+  // Sky gradient
+  const sky = ctx.createLinearGradient(0, 0, 0, viewH);
+  sky.addColorStop(0, '#090d16');
+  sky.addColorStop(0.65, '#131c2e');
+  sky.addColorStop(1, '#1c2538');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, viewW, viewH);
+
+  // Parallax city/industrial skyline
+  const camX = bikePhys.x - viewW * 0.34;
+  const groundBaseY = viewH * 0.74;
+
+  ctx.fillStyle = '#0f1624';
+  for (let i = 0; i < 16; i++) {
+    const bx = ((i * 220 - camX * 0.18) % (16 * 220) + (16 * 220)) % (16 * 220) - 220;
+    const bh = 80 + ((i * 53) % 130);
+    ctx.fillRect(bx, groundBaseY - bh, 150, bh);
+  }
+
+  // Parallax light poles & distance markers
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.lineWidth = 3;
+  const stepDist = 260;
+  const firstMarker = Math.floor(camX / stepDist) * stepDist;
+  for (let wx = firstMarker; wx < camX + viewW + stepDist; wx += stepDist) {
+    const sx = wx - camX;
+    ctx.beginPath();
+    ctx.moveTo(sx, groundBaseY);
+    ctx.lineTo(sx, groundBaseY - 110);
+    ctx.stroke();
+  }
+
+  // Asphalt & Ramps Terrain
+  ctx.fillStyle = '#181d27';
+  ctx.beginPath();
+  ctx.moveTo(0, viewH);
+  for (let sx = 0; sx <= viewW + 12; sx += 12) {
+    const wx = camX + sx;
+    const gy = groundBaseY - getGroundHeight(wx);
+    ctx.lineTo(sx, gy);
+  }
+  ctx.lineTo(viewW, viewH);
+  ctx.closePath();
+  ctx.fill();
+
+  // Road top curb / asphalt highlight
+  ctx.strokeStyle = '#ff5e1a';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  for (let sx = 0; sx <= viewW + 12; sx += 12) {
+    const wx = camX + sx;
+    const gy = groundBaseY - getGroundHeight(wx);
+    if (sx === 0) ctx.moveTo(sx, gy);
+    else ctx.lineTo(sx, gy);
+  }
+  ctx.stroke();
+
+  // Draw Bike + Rider
+  const bikeScreenX = bikePhys.x - camX;
+  const bikeScreenY = groundBaseY - bikePhys.y;
+  drawBikeAndRider(ctx, bikeScreenX, bikeScreenY, 1.32, state, bikePhys);
+
+  // Balance point arc indicator when in wheelie
+  const deg = Math.round(-bikePhys.angle * 180 / Math.PI);
+  if (deg > 12 && !bikePhys.crashed) {
+    ctx.save();
+    ctx.translate(bikeScreenX - 40, bikeScreenY + 12);
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 74, -Math.PI * 0.55, -Math.PI * 0.05);
+    ctx.stroke();
+
+    // Sweet spot zone (48°..72°)
+    ctx.strokeStyle = 'rgba(34, 197, 94, 0.75)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 74, -72 * Math.PI / 180, -48 * Math.PI / 180);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Warning banner (e.g., locked brake or crash)
+  if (bikePhys.warningTimer > 0) {
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.92)';
+    ctx.beginPath();
+    ctx.roundRect(viewW * 0.5 - 165, 108, 330, 34, 10);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(bikePhys.warningText, viewW * 0.5, 130);
+  }
+
+  ctx.restore();
+
+  // Update DOM HUD
+  const kmh = Math.round(Math.abs(bikePhys.vx) * 0.22);
+  document.getElementById('hudSpeed').textContent = `${kmh} км/ч`;
+  document.getElementById('hudAngle').textContent = `${deg}°`;
+  document.getElementById('hudScore').textContent = bikePhys.score;
+  document.getElementById('hudBikeName').textContent = BIKES[state.bikeId].name;
+
+  const comboBanner = document.getElementById('comboBanner');
+  if (bikePhys.currentStunt) {
+    comboBanner.style.opacity = '1';
+    document.getElementById('comboTitle').textContent = `${bikePhys.currentStunt}  x${bikePhys.comboMult}`;
+    document.getElementById('comboSub').textContent = `+${Math.round(bikePhys.comboScore)} ОЧКОВ`;
+  } else {
+    comboBanner.style.opacity = '0';
+  }
+}
+
+// ==========================================
+// GARAGE & PREVIEW RENDERER
+// ==========================================
+let currentGarageTab = 'bikes';
+const garageCanvas = document.getElementById('garageCanvas');
+const gCtx = garageCanvas.getContext('2d');
+
+function openGarage() {
+  document.getElementById('garageModal').classList.add('open');
+  renderGarageTab();
+  updateGarageSpecs();
+}
+
+function closeGarage() {
+  document.getElementById('garageModal').classList.remove('open');
+}
+
+function switchTab(tab, btn) {
+  currentGarageTab = tab;
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderGarageTab();
+}
+
+function updateGarageSpecs() {
+  const bike = BIKES[state.bikeId];
+  const bat = BATTERIES[state.batteryId];
+  const ctrl = CONTROLLERS[state.controllerId];
+  const kw = ((bike.baseTorque / 62) * bat.torqueMult * (0.85 + ctrl.punchMult * 0.15)).toFixed(1);
+  const kg = bike.baseMass + bat.massAdd;
+  const mm = Math.round((bike.forkTravel + bike.shockTravel) * 4.4);
+
+  document.getElementById('specPower').textContent = `${kw} кВт`;
+  document.getElementById('specWeight').textContent = `${kg} кг`;
+  document.getElementById('specSusp').textContent = `${mm} мм`;
+  document.getElementById('specBrake').textContent = state.hasFootBrake ? 'Ручн. + Ножной' : 'Только лев. рука';
+}
+
+function renderGarageTab() {
+  const container = document.getElementById('garageTabContent');
+  container.innerHTML = '';
+
+  if (currentGarageTab === 'bikes') {
+    const title = document.createElement('div');
+    title.className = 'option-group-title';
+    title.textContent = 'Выбор рамы и модели';
+    container.appendChild(title);
+
+    const grid = document.createElement('div');
+    grid.className = 'cards-grid';
+    Object.values(BIKES).forEach(b => {
+      const card = document.createElement('div');
+      card.className = 'select-card' + (state.bikeId === b.id ? ' selected' : '');
+      card.innerHTML = `<h4>${b.name}</h4><p>${b.desc}</p>`;
+      card.onclick = () => {
+        state.bikeId = b.id;
+        renderGarageTab();
+        updateGarageSpecs();
+      };
+      grid.appendChild(card);
+    });
+    container.appendChild(grid);
+
+    // Brake config
+    const bTitle = document.createElement('div');
+    bTitle.className = 'option-group-title';
+    bTitle.textContent = 'Конфигурация заднего тормоза';
+    container.appendChild(bTitle);
+
+    const bGrid = document.createElement('div');
+    bGrid.className = 'cards-grid';
+    [
+      { val: false, name: 'Только левый ручной', desc: 'При трюке ONE HAND задний тормоз недоступен!' },
+      { val: true, name: 'Ручной + Ножной тормоз', desc: 'Можно тормозить правой ногой даже в ONE HAND.' }
+    ].forEach(opt => {
+      const card = document.createElement('div');
+      card.className = 'select-card' + (state.hasFootBrake === opt.val ? ' selected' : '');
+      card.innerHTML = `<h4>${opt.name}</h4><p>${opt.desc}</p>`;
+      card.onclick = () => {
+        state.hasFootBrake = opt.val;
+        renderGarageTab();
+        updateGarageSpecs();
+      };
+      bGrid.appendChild(card);
+    });
+    container.appendChild(bGrid);
+
+  } else if (currentGarageTab === 'tuning') {
+    // Batteries
+    const batTitle = document.createElement('div');
+    batTitle.className = 'option-group-title';
+    batTitle.textContent = 'Батарея (меняет габариты корпуса на байке)';
+    container.appendChild(batTitle);
+
+    const batGrid = document.createElement('div');
+    batGrid.className = 'cards-grid';
+    Object.values(BATTERIES).forEach(bat => {
+      const card = document.createElement('div');
+      card.className = 'select-card' + (state.batteryId === bat.id ? ' selected' : '');
+      card.innerHTML = `<h4>${bat.name}</h4><p>${bat.desc}</p>`;
+      card.onclick = () => {
+        state.batteryId = bat.id;
+        renderGarageTab();
+        updateGarageSpecs();
+      };
+      batGrid.appendChild(card);
+    });
+    container.appendChild(batGrid);
+
+    // Controllers
+    const ctrlTitle = document.createElement('div');
+    ctrlTitle.className = 'option-group-title';
+    ctrlTitle.textContent = 'Контроллер (меняет отклик газа и радиатор на раме)';
+    container.appendChild(ctrlTitle);
+
+    const ctrlGrid = document.createElement('div');
+    ctrlGrid.className = 'cards-grid';
+    Object.values(CONTROLLERS).forEach(c => {
+      const card = document.createElement('div');
+      card.className = 'select-card' + (state.controllerId === c.id ? ' selected' : '');
+      card.innerHTML = `<h4>${c.name}</h4><p>${c.desc}</p>`;
+      card.onclick = () => {
+        state.controllerId = c.id;
+        renderGarageTab();
+        updateGarageSpecs();
+      };
+      ctrlGrid.appendChild(card);
+    });
+    container.appendChild(ctrlGrid);
+
+  } else if (currentGarageTab === 'paint') {
+    const parts = [
+      { key: 'frame', label: 'Рама и маятник' },
+      { key: 'rims', label: 'Обода дисков' },
+      { key: 'fork', label: 'Вилка и пружина' },
+      { key: 'plastics', label: 'Крылья и пластик' },
+      { key: 'seat', label: 'Сиденье' }
+    ];
+    const presets = ['#1c2026', '#ff5e1a', '#00e5ff', '#22c55e', '#facc15', '#e11d48', '#f8fafc'];
+
+    parts.forEach(part => {
+      const row = document.createElement('div');
+      row.className = 'color-row';
+      row.innerHTML = `<span style="font-size:13px;font-weight:700">${part.label}</span>`;
+      const swatches = document.createElement('div');
+      swatches.className = 'color-swatches';
+
+      presets.forEach(hex => {
+        const s = document.createElement('div');
+        s.className = 'swatch' + (state.colors[part.key].toLowerCase() === hex ? ' active' : '');
+        s.style.background = hex;
+        s.onclick = () => {
+          state.colors[part.key] = hex;
+          renderGarageTab();
+        };
+        swatches.appendChild(s);
+      });
+
+      const picker = document.createElement('input');
+      picker.type = 'color';
+      picker.value = state.colors[part.key];
+      picker.oninput = (e) => {
+        state.colors[part.key] = e.target.value;
+      };
+      swatches.appendChild(picker);
+      row.appendChild(swatches);
+      container.appendChild(row);
+    });
+
+  } else if (currentGarageTab === 'rider') {
+    const hTitle = document.createElement('div');
+    hTitle.className = 'option-group-title';
+    hTitle.textContent = 'Причёска или шлем';
+    container.appendChild(hTitle);
+
+    const hGrid = document.createElement('div');
+    hGrid.className = 'cards-grid';
+    [
+      { id: 'hair_brown', name: 'Шатен (как на фото)', desc: 'Свободный стиль без шлема' },
+      { id: 'hair_blonde', name: 'Блондин', desc: 'Объёмная укладка' },
+      { id: 'helmet_full', name: 'Интеграл Street', desc: 'Чёрный шлем с визором' },
+      { id: 'helmet_mx', name: 'Кроссовый MX', desc: 'Шлем с козырьком и очками' }
+    ].forEach(h => {
+      const card = document.createElement('div');
+      card.className = 'select-card' + (state.rider.helmet === h.id ? ' selected' : '');
+      card.innerHTML = `<h4>${h.name}</h4><p>${h.desc}</p>`;
+      card.onclick = () => {
+        state.rider.helmet = h.id;
+        renderGarageTab();
+      };
+      hGrid.appendChild(card);
+    });
+    container.appendChild(hGrid);
+
+    const clothes = [
+      { key: 'jacket', label: 'Куртка', presets: ['#6b4226', '#18181b', '#991b1b', '#1e3a8a', '#e5e7eb'] },
+      { key: 'shirt', label: 'Футболка', presets: ['#f3f4f6', '#111827', '#ff5e1a', '#38bdf8'] },
+      { key: 'pants', label: 'Штаны / Джинсы', presets: ['#4b5563', '#1e293b', '#111827', '#78350f'] },
+      { key: 'boots', label: 'Ботинки', presets: ['#854d0e', '#18181b', '#f8fafc', '#dc2626'] }
+    ];
+    clothes.forEach(c => {
+      const row = document.createElement('div');
+      row.className = 'color-row';
+      row.innerHTML = `<span style="font-size:13px;font-weight:700">${c.label}</span>`;
+      const swatches = document.createElement('div');
+      swatches.className = 'color-swatches';
+      c.presets.forEach(hex => {
+        const s = document.createElement('div');
+        s.className = 'swatch' + (state.rider[c.key].toLowerCase() === hex ? ' active' : '');
+        s.style.background = hex;
+        s.onclick = () => {
+          state.rider[c.key] = hex;
+          renderGarageTab();
+        };
+        swatches.appendChild(s);
+      });
+      const picker = document.createElement('input');
+      picker.type = 'color';
+      picker.value = state.rider[c.key];
+      picker.oninput = (e) => { state.rider[c.key] = e.target.value; };
+      swatches.appendChild(picker);
+      row.appendChild(swatches);
+      container.appendChild(row);
+    });
+  }
+}
+
+function renderGaragePreview(t) {
+  gCtx.clearRect(0, 0, garageCanvas.width, garageCanvas.height);
+
+  // Podium glow & platform
+  gCtx.fillStyle = 'rgba(255, 94, 26, 0.14)';
+  gCtx.beginPath();
+  gCtx.ellipse(260, 265, 165, 22, 0, 0, Math.PI * 2);
+  gCtx.fill();
+
+  gCtx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+  gCtx.lineWidth = 2;
+  gCtx.beginPath();
+  gCtx.ellipse(260, 265, 150, 16, 0, 0, Math.PI * 2);
+  gCtx.stroke();
+
+  const demoPhys = {
+    x: 0,
+    angle: Math.sin(t * 0.0015) * 0.02,
+    frontComp: 0.2 + Math.sin(t * 0.003) * 0.04,
+    rearComp: 0.22 + Math.cos(t * 0.003) * 0.04,
+    lean: 0,
+    leftHandOff: 0,
+    seatGrabBlend: 0,
+    noFooterBlend: 0
+  };
+  drawBikeAndRider(gCtx, 260, 205, 1.95, state, demoPhys);
+}
+
+// ==========================================
+// MAIN ANIMATION LOOP
+// ==========================================
+let lastTime = performance.now();
+function loop(now) {
+  const dt = Math.min(0.033, (now - lastTime) / 1000);
+  lastTime = now;
+
+  if (!document.getElementById('garageModal').classList.contains('open')) {
+    updatePhysics(dt);
+    renderWorld();
+  } else {
+    renderGaragePreview(now);
+  }
+
+  requestAnimationFrame(loop);
+}
+
+resetBike();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
